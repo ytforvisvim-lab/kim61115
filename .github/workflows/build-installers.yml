@@ -1,0 +1,95 @@
+name: Build Desktop Installers (Mac & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install lightweight CPU PyTorch & app dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install fastapi uvicorn[standard] python-multipart "numpy<2" soundfile imageio-ffmpeg demucs pyinstaller pillow
+
+      - name: Pre-download offline Demucs models (6-stem & 4-stem)
+        shell: bash
+        run: |
+          export TORCH_HOME="$PWD/models"
+          python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s'); get_model('htdemucs')"
+
+      - name: Generate app icons
+        run: python packaging/make_icons.py
+
+      - name: Build Windows bundle with PyInstaller
+        run: pyinstaller --noconfirm --clean packaging/stem_studio.spec
+
+      - name: Verify frozen Windows worker offline
+        run: |
+          python -c "import numpy as np, soundfile as sf; from pathlib import Path; p = Path('win_test'); p.mkdir(exist_ok=True); t = np.linspace(0, 2.0, 44100*2, dtype=np.float32); s = np.stack([0.2*np.sin(2*np.pi*220*t), 0.2*np.sin(2*np.pi*330*t)], axis=1); sf.write(str(p/'in.wav'), s, 44100)"
+          & ".\dist\Stem Studio\Stem Studio.exe" --run-worker --input win_test\in.wav --output-dir win_test\out --mode 6s --format mp3 --title "WinTest" --max-duration 600
+          if (!(Test-Path "win_test\out\all_stems.zip")) { exit 1 }
+          Remove-Item -Recurse -Force win_test
+
+      - name: Build Windows Setup.exe with Inno Setup
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc packaging\installer_windows.iss
+
+      - name: Upload Windows Setup Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stem-Studio-Windows-Setup
+          path: dist/Stem-Studio-Windows-Setup.exe
+
+  build-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: AppleSilicon
+          - os: macos-15-intel
+            arch: Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pyinstaller pillow
+
+      - name: Pre-download offline Demucs models
+        run: |
+          export TORCH_HOME="$PWD/models"
+          .venv/bin/python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s'); get_model('htdemucs')"
+
+      - name: Build Mac DMG installer
+        run: |
+          chmod +x packaging/build_mac_dmg.sh
+          ./packaging/build_mac_dmg.sh
+
+      - name: Upload Mac DMG Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stem-Studio-Mac-${{ matrix.arch }}
+          path: dist/Stem-Studio-Mac-*.dmg

@@ -1,0 +1,14 @@
+.venv/
+venv/
+data/
+models/
+build/
+dist/
+packaging/
+__pycache__/
+*.pyc
+.DS_Store
+.git/
+*.mp3
+*.wav
+*.zip
