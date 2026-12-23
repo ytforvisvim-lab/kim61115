@@ -649,8 +649,10 @@
           seekAll(tA);
           playAll();
         } else {
-          // Logic Pro Cmd/Ctrl + Click -> Set Marquee Repeat Point & immediately play from it!
+          // Logic Pro Cmd/Ctrl + Click -> Set Marquee Repeat Point & clear any prior cycle loop completely
           player.marqueeAnchor = drag.startTime;
+          player.loopA = null;
+          player.loopB = null;
           player.loopEnabled = false;
           updateAnchorDisplay();
           updateABDisplay();
@@ -1067,8 +1069,8 @@
       player.loopEnabled = false;
     }
 
-    if (validRange && player.duration > 0) {
-      loopBadgeText.textContent = `${player.loopEnabled ? "循環" : "已暫停循環"} ${formatTime(player.loopA)} – ${formatTime(player.loopB)}`;
+    if (player.loopEnabled && validRange && player.duration > 0) {
+      loopBadgeText.textContent = `循環 ${formatTime(player.loopA)}–${formatTime(player.loopB)}`;
       loopBadge.classList.remove("hidden");
 
       const leftPct = (player.loopA / player.duration) * 100;
@@ -1076,7 +1078,7 @@
       loopRegionOverlay.style.left = `${leftPct}%`;
       loopRegionOverlay.style.width = `${widthPct}%`;
       loopRegionOverlay.classList.remove("hidden");
-      loopRegionOverlay.classList.toggle("inactive", !player.loopEnabled);
+      loopRegionOverlay.classList.remove("inactive");
     } else {
       loopBadge.classList.add("hidden");
       loopRegionOverlay.classList.add("hidden");
@@ -1116,14 +1118,16 @@
   }
 
   function toggleABLoop() {
-    if (player.loopA === null || player.loopB === null) return;
-    player.loopEnabled = !player.loopEnabled;
     if (player.loopEnabled) {
-      player.marqueeAnchor = null;
-      updateAnchorDisplay();
-      if (player.currentTime < player.loopA || player.currentTime >= player.loopB) {
-        seekAll(player.loopA);
-      }
+      clearABLoop();
+      return;
+    }
+    if (player.loopA === null || player.loopB === null) return;
+    player.loopEnabled = true;
+    player.marqueeAnchor = null;
+    updateAnchorDisplay();
+    if (player.currentTime < player.loopA || player.currentTime >= player.loopB) {
+      seekAll(player.loopA);
     }
     updateABDisplay();
   }
@@ -1168,19 +1172,17 @@
     ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
     ctx.fillRect(0, cycleLaneH, w, 1 * dpr);
 
-    // 2. Logic Pro Yellow Cycle Strip in top half of ruler
-    if (player.loopA !== null && player.loopB !== null && player.loopB > player.loopA) {
+    // 2. Logic Pro Yellow Cycle Strip in top half of ruler (only when active)
+    if (player.loopEnabled && player.loopA !== null && player.loopB !== null && player.loopB > player.loopA) {
       const xA = timeToX(player.loopA);
       const xB = timeToX(player.loopB);
       if (xB >= 0 && xA <= w) {
         const rx = Math.max(0, xA);
         const rw = Math.min(w, xB) - rx;
-        ctx.fillStyle = player.loopEnabled ? "#eab308" : "rgba(234, 179, 8, 0.28)";
+        ctx.fillStyle = "#eab308";
         ctx.fillRect(rx, 1 * dpr, rw, cycleLaneH - 2 * dpr);
-        if (player.loopEnabled) {
-          ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-          ctx.fillRect(rx, 1 * dpr, rw, 1.5 * dpr);
-        }
+        ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+        ctx.fillRect(rx, 1 * dpr, rw, 1.5 * dpr);
       }
     }
 
@@ -1341,9 +1343,10 @@
       ctx.fillRect(0, bodyTop + bodyH / 2, w, 1 * dpr);
     }
 
-    // 3. A-B Cycle Highlight inside zoomed stem lane
+    // 3. A-B Cycle Highlight inside zoomed stem lane (only when active)
     if (
       !isOverview &&
+      player.loopEnabled &&
       player.loopA !== null &&
       player.loopB !== null &&
       player.loopB > player.loopA
@@ -1351,14 +1354,10 @@
       const xA = timeToX(player.loopA);
       const xB = timeToX(player.loopB);
       if (xB >= 0 && xA <= w) {
-        ctx.fillStyle = player.loopEnabled
-          ? "rgba(234, 179, 8, 0.14)"
-          : "rgba(234, 179, 8, 0.05)";
+        ctx.fillStyle = "rgba(234, 179, 8, 0.14)";
         ctx.fillRect(xA, 0, xB - xA, h);
 
-        ctx.fillStyle = player.loopEnabled
-          ? "rgba(234, 179, 8, 0.75)"
-          : "rgba(234, 179, 8, 0.3)";
+        ctx.fillStyle = "rgba(234, 179, 8, 0.75)";
         ctx.fillRect(xA, 0, 1.5 * dpr, h);
         ctx.fillRect(xB - 1.5 * dpr, 0, 1.5 * dpr, h);
       }

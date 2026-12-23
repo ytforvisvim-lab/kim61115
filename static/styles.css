@@ -790,7 +790,7 @@ body {
 /* Row 2: Sub-Toolbar (Marquee status + Slim Overview Minimap + Height/Zoom) */
 .daw-subtoolbar {
   display: grid;
-  grid-template-columns: 274px 1fr auto;
+  grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
@@ -802,7 +802,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  overflow: hidden;
+  flex-wrap: nowrap;
 }
 
 .ruler-hint {
