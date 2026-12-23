@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stem Studio — AI 音樂分軌教學工具</title>
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -232,7 +232,7 @@
           </div>
         </div>
 
-        <!-- Right: Speed Quick Controls -->
+        <!-- Right: Speed, Master Volume & Logic Memo Toggle -->
         <div class="daw-bar-right">
           <div class="daw-speed-strip">
             <button type="button" class="daw-seg-btn" data-speed="0.5">0.5x</button>
@@ -242,6 +242,33 @@
             <button type="button" class="daw-seg-btn" data-speed="1.25">1.25x</button>
           </div>
           <input id="speedSlider" class="daw-speed-slider" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="播放速度滑桿" />
+
+          <div class="daw-master-vol" title="總音量控制 (Master Volume)">
+            <button id="masterMuteBtn" type="button" class="daw-icon-btn" title="總音量靜音 / 取消靜音" aria-label="總音量靜音">
+              <svg id="iconVolOn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+              <svg id="iconVolOff" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            </button>
+            <input id="masterVolumeSlider" class="volume-slider master-vol-slider" type="range" min="0" max="1" step="0.01" value="1" aria-label="總音量" />
+            <span id="masterVolumePct" class="master-vol-pct">100%</span>
+          </div>
+
+          <button id="memoToggleBtn" type="button" class="daw-icon-btn daw-memo-btn" title="開啟 / 收合 Memo 筆記欄" aria-label="Memo 筆記欄">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="8" y1="13" x2="16" y2="13" />
+              <line x1="8" y1="17" x2="13" y2="17" />
+            </svg>
+          </button>
+
           <button id="quitAppDawBtn" type="button" class="daw-pill-btn hidden" title="關閉 Stem Studio 背景引擎">結束</button>
         </div>
       </header>
@@ -252,8 +279,10 @@
         <span id="audioLoadText">正在載入多軌音訊至播放器，請稍候...</span>
       </div>
 
-      <!-- Row 2: Compact Logic Tracks Toolbar + Overview Minimap -->
-      <div class="mixer-card daw-arrangement">
+      <!-- Main Split: Arrangement + Optional Logic Pro Right Memo Sidebar -->
+      <div class="daw-main-split">
+        <!-- Row 2: Compact Logic Tracks Toolbar + Overview Minimap -->
+        <div class="mixer-card daw-arrangement">
         <div class="daw-subtoolbar">
           <div class="daw-sub-left">
             <span id="marqueeModeIndicator" class="ruler-hint">按住 ⌘ / Ctrl 啟用 Marquee</span>
@@ -306,16 +335,45 @@
         <!-- Row 4: Continuous Stacked Logic Pro Tracks -->
         <div id="stemLanes" class="stem-lanes"></div>
 
-        <!-- Row 5: Slim Logic Status / Shortcuts Footer -->
-        <div class="shortcuts-bar">
-          <span><kbd>⌘ / Ctrl</kbd>+<kbd>滾輪</kbd> 縮放波形</span>
-          <span><kbd>⌘ / Ctrl</kbd>+<kbd>點擊</kbd> 定點重複播放</span>
-          <span><kbd>⌘ / Ctrl</kbd>+<kbd>拖曳</kbd> 區間循環播放</span>
-          <span><kbd>Shift</kbd>+<kbd>滾輪</kbd> 左右平移</span>
-          <span><kbd>Space</kbd> 播放/暫停</span>
-          <span><kbd>Esc</kbd> 清除定點/循環</span>
-          <span><kbd>1</kbd>–<kbd>6</kbd> 各軌靜音</span>
+          <!-- Row 5: Slim Logic Status / Shortcuts Footer -->
+          <div class="shortcuts-bar">
+            <span><kbd>⌘ / Ctrl</kbd>+<kbd>滾輪</kbd> 縮放波形</span>
+            <span><kbd>⌘ / Ctrl</kbd>+<kbd>點擊</kbd> 定點重複播放</span>
+            <span><kbd>⌘ / Ctrl</kbd>+<kbd>拖曳</kbd> 區間循環（點黃條取消）</span>
+            <span><kbd>Shift</kbd>+<kbd>滾輪</kbd> 左右平移</span>
+            <span><kbd>Space</kbd> 播放/暫停</span>
+            <span><kbd>Esc</kbd> 清除定點/循環</span>
+            <span><kbd>1</kbd>–<kbd>6</kbd> 各軌靜音</span>
+          </div>
         </div>
+
+        <!-- Logic Pro Style Collapsible Right Memo / Notes Sidebar -->
+        <aside id="memoDrawer" class="daw-memo-panel hidden" aria-label="Memo 筆記欄">
+          <div class="memo-header">
+            <div class="memo-tabs" role="tablist">
+              <button id="memoTabProject" type="button" class="memo-tab active" data-memo-tab="project">Project</button>
+              <button id="memoTabTrack" type="button" class="memo-tab" data-memo-tab="track">Track</button>
+            </div>
+          </div>
+
+          <div class="memo-toolbar">
+            <button id="memoInsertTimeBtn" type="button" class="memo-tool-btn" title="在游標處插入目前播放時間">＋ 插入時間</button>
+            <button id="memoExportBtn" type="button" class="memo-tool-btn" title="下載筆記成文字檔">匯出 .txt</button>
+          </div>
+
+          <div id="memoTrackPicker" class="memo-track-picker hidden"></div>
+
+          <textarea
+            id="memoTextarea"
+            class="memo-textarea"
+            placeholder="在這裡寫下這首歌的 Memo（例如：調性、Capo、和弦進行、練團重點...）"
+            spellcheck="false"
+          ></textarea>
+
+          <div class="memo-footer">
+            <span id="memoSaveStatus">自動儲存於本機</span>
+          </div>
+        </aside>
       </div>
     </main>
 
@@ -324,6 +382,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

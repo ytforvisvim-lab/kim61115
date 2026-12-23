@@ -84,6 +84,23 @@
   const preservePitchCheck = document.getElementById("preservePitchCheck");
   const speedPresetButtons = Array.from(document.querySelectorAll("[data-speed]"));
 
+  // Master Volume & Logic Memo Elements
+  const masterMuteBtn = document.getElementById("masterMuteBtn");
+  const iconVolOn = document.getElementById("iconVolOn");
+  const iconVolOff = document.getElementById("iconVolOff");
+  const masterVolumeSlider = document.getElementById("masterVolumeSlider");
+  const masterVolumePct = document.getElementById("masterVolumePct");
+
+  const memoToggleBtn = document.getElementById("memoToggleBtn");
+  const memoDrawer = document.getElementById("memoDrawer");
+  const memoTabProject = document.getElementById("memoTabProject");
+  const memoTabTrack = document.getElementById("memoTabTrack");
+  const memoInsertTimeBtn = document.getElementById("memoInsertTimeBtn");
+  const memoExportBtn = document.getElementById("memoExportBtn");
+  const memoTrackPicker = document.getElementById("memoTrackPicker");
+  const memoTextarea = document.getElementById("memoTextarea");
+  const memoSaveStatus = document.getElementById("memoSaveStatus");
+
   const stemLanes = document.getElementById("stemLanes");
 
   // App State
@@ -101,6 +118,9 @@
     currentTime: 0,
     playbackRate: 1.0,
     preservesPitch: true,
+    masterVolume: 1.0,
+    masterMuted: false,
+    songTitle: "",
     loopA: null,
     loopB: null,
     loopEnabled: false,
@@ -572,6 +592,23 @@
 
       const { time } = getTimeFromClientX(el, e.clientX, isOverview);
 
+      // Logic Pro: clicking directly on the yellow Cycle bar in the top lane of the Time Ruler cancels the loop!
+      if (
+        !isMarquee &&
+        el === zoomRulerBox &&
+        player.loopEnabled &&
+        player.loopA !== null &&
+        player.loopB !== null
+      ) {
+        const rect = el.getBoundingClientRect();
+        const localY = e.clientY - rect.top;
+        if (localY <= rect.height * 0.48 && time >= player.loopA && time <= player.loopB) {
+          e.preventDefault();
+          clearABLoop();
+          return;
+        }
+      }
+
       if (isMarquee) {
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
@@ -713,11 +750,14 @@
 
     player.duration = result.duration || 0;
     player.masterPeaks = result.master_peaks || [];
+    player.songTitle = result.title || "未命名歌曲";
 
-    studioSongTitle.textContent = result.title || "未命名歌曲";
+    studioSongTitle.textContent = player.songTitle;
     studioModeBadge.textContent = result.mode_label || "分軌結果";
     studioDurationBadge.textContent = formatTime(player.duration, false);
     studioFormatBadge.textContent = (result.download_format || "mp3").toUpperCase();
+
+    initMemoForSong(player.songTitle, result.stems || []);
 
     downloadZipBtn.href = `/api/jobs/${jobId}/download-all`;
     downloadZipLabel.textContent = `打包下載全部 (.ZIP・${formatBytes(result.zip_size_bytes)})`;
@@ -899,17 +939,25 @@
     }
   }
 
-  // Mix State Application
+  // Mix State Application (includes Master Volume & Master Mute)
   function applyMixState() {
     const anySolo = player.stems.some((s) => s.solo);
     player.stems.forEach((s) => {
       const audible = anySolo ? s.solo && !s.muted : !s.muted;
-      s.audio.muted = !audible;
-      s.audio.volume = s.volume;
+      s.audio.muted = player.masterMuted || !audible;
+      s.audio.volume = clamp(s.volume * player.masterVolume, 0, 1);
       s.muteBtn.classList.toggle("mute-active", s.muted);
       s.soloBtn.classList.toggle("solo-active", s.solo);
       s.laneEl.classList.toggle("is-dimmed", !audible);
     });
+    if (masterMuteBtn) {
+      masterMuteBtn.classList.toggle("muted", player.masterMuted || player.masterVolume === 0);
+    }
+    if (iconVolOn && iconVolOff) {
+      const isOff = player.masterMuted || player.masterVolume === 0;
+      iconVolOn.classList.toggle("hidden", isOff);
+      iconVolOff.classList.toggle("hidden", !isOff);
+    }
     drawAllWaveforms();
   }
 
@@ -1404,13 +1452,12 @@
 
       const x = i * step;
       const barH = Math.max(1.5 * dpr, amp * maxAmp * 2);
-      const isPlayed = x <= playX;
       if (isOverview) {
-        ctx.fillStyle = isPlayed ? "#60a5fa" : "rgba(148, 163, 184, 0.45)";
+        ctx.fillStyle = "rgba(148, 163, 184, 0.7)";
       } else if (dim) {
-        ctx.fillStyle = isPlayed ? "rgba(180, 180, 190, 0.5)" : "rgba(140, 140, 150, 0.3)";
+        ctx.fillStyle = "rgba(148, 148, 158, 0.34)";
       } else {
-        ctx.fillStyle = isPlayed ? "#f4f4f8" : `${color}d8`;
+        ctx.fillStyle = `${color}e0`;
       }
       ctx.fillRect(x, midY - barH / 2, barWidth, barH);
     }
@@ -1518,6 +1565,189 @@
     player.stems.forEach((s) => applyPitchSettings(s.audio));
   });
 
+  // Master Volume Controls (Top Bar)
+  if (masterVolumeSlider) {
+    masterVolumeSlider.addEventListener("input", () => {
+      player.masterVolume = clamp(parseFloat(masterVolumeSlider.value) || 0, 0, 1);
+      if (player.masterVolume > 0 && player.masterMuted) {
+        player.masterMuted = false;
+      }
+      if (masterVolumePct) {
+        masterVolumePct.textContent = `${Math.round(player.masterVolume * 100)}%`;
+      }
+      applyMixState();
+    });
+  }
+
+  if (masterMuteBtn) {
+    masterMuteBtn.addEventListener("click", () => {
+      player.masterMuted = !player.masterMuted;
+      applyMixState();
+    });
+  }
+
+  // Logic Pro Style Right-Side Memo / Notes Panel
+  const memoState = {
+    open: false,
+    tab: "project", // "project" | "track"
+    activeTrack: "",
+    songKey: "",
+    stems: [],
+    data: { project: "", tracks: {} },
+  };
+
+  function getMemoStorageKey(title) {
+    return `stem_studio_memo::${(title || "untitled").trim()}`;
+  }
+
+  function loadMemoData(title) {
+    try {
+      const raw = localStorage.getItem(getMemoStorageKey(title));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          project: typeof parsed.project === "string" ? parsed.project : "",
+          tracks: parsed.tracks && typeof parsed.tracks === "object" ? parsed.tracks : {},
+        };
+      }
+    } catch {}
+    return { project: "", tracks: {} };
+  }
+
+  function saveMemoData() {
+    if (!memoState.songKey) return;
+    try {
+      localStorage.setItem(getMemoStorageKey(memoState.songKey), JSON.stringify(memoState.data));
+      if (memoSaveStatus) {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        memoSaveStatus.textContent = `已自動儲存 (${hh}:${mm})`;
+      }
+    } catch {}
+  }
+
+  function renderMemoContent() {
+    if (!memoTextarea) return;
+    const isTrack = memoState.tab === "track";
+    memoTabProject.classList.toggle("active", !isTrack);
+    memoTabTrack.classList.toggle("active", isTrack);
+    memoTrackPicker.classList.toggle("hidden", !isTrack);
+
+    if (isTrack) {
+      const activeMeta = memoState.stems.find((s) => s.name === memoState.activeTrack);
+      memoTextarea.placeholder = activeMeta
+        ? `記錄「${activeMeta.label} (${activeMeta.en})」的演奏技巧、指法、段落重點...`
+        : "選擇音軌後寫下筆記...";
+      memoTextarea.value = memoState.data.tracks[memoState.activeTrack] || "";
+    } else {
+      memoTextarea.placeholder = "在這裡寫下這首歌的 Memo（例如：調性、Capo、和弦進行、練團重點...）";
+      memoTextarea.value = memoState.data.project || "";
+    }
+  }
+
+  function initMemoForSong(title, stems) {
+    memoState.songKey = title || "未命名歌曲";
+    memoState.stems = stems || [];
+    memoState.data = loadMemoData(memoState.songKey);
+    memoState.activeTrack = stems && stems.length ? stems[0].name : "";
+
+    if (memoTrackPicker) {
+      memoTrackPicker.innerHTML = "";
+      memoState.stems.forEach((s) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "memo-track-pill";
+        if (s.name === memoState.activeTrack) pill.classList.add("active");
+        pill.innerHTML = `<span class="memo-track-dot" style="background:${s.color}"></span>${s.label}`;
+        pill.addEventListener("click", () => {
+          memoState.activeTrack = s.name;
+          Array.from(memoTrackPicker.children).forEach((el) =>
+            el.classList.toggle("active", el === pill)
+          );
+          renderMemoContent();
+        });
+        memoTrackPicker.appendChild(pill);
+      });
+    }
+
+    if (memoSaveStatus) memoSaveStatus.textContent = "自動儲存於本機";
+    renderMemoContent();
+  }
+
+  if (memoToggleBtn && memoDrawer) {
+    memoToggleBtn.addEventListener("click", () => {
+      memoState.open = !memoState.open;
+      memoDrawer.classList.toggle("hidden", !memoState.open);
+      memoToggleBtn.classList.toggle("active", memoState.open);
+      requestAnimationFrame(() => drawAllWaveforms());
+    });
+  }
+
+  if (memoTabProject && memoTabTrack) {
+    memoTabProject.addEventListener("click", () => {
+      memoState.tab = "project";
+      renderMemoContent();
+    });
+    memoTabTrack.addEventListener("click", () => {
+      memoState.tab = "track";
+      renderMemoContent();
+    });
+  }
+
+  if (memoTextarea) {
+    memoTextarea.addEventListener("input", () => {
+      if (memoState.tab === "track" && memoState.activeTrack) {
+        memoState.data.tracks[memoState.activeTrack] = memoTextarea.value;
+      } else {
+        memoState.data.project = memoTextarea.value;
+      }
+      saveMemoData();
+    });
+  }
+
+  if (memoInsertTimeBtn && memoTextarea) {
+    memoInsertTimeBtn.addEventListener("click", () => {
+      const stamp = `[${formatTime(player.currentTime)}] `;
+      const start = memoTextarea.selectionStart ?? memoTextarea.value.length;
+      const end = memoTextarea.selectionEnd ?? start;
+      const before = memoTextarea.value.slice(0, start);
+      const after = memoTextarea.value.slice(end);
+      memoTextarea.value = `${before}${stamp}${after}`;
+      const pos = start + stamp.length;
+      memoTextarea.focus();
+      memoTextarea.setSelectionRange(pos, pos);
+      memoTextarea.dispatchEvent(new Event("input"));
+    });
+  }
+
+  if (memoExportBtn) {
+    memoExportBtn.addEventListener("click", () => {
+      const lines = [`=== ${memoState.songKey || "Stem Studio"} 練習筆記 ===`, ""];
+      if (memoState.data.project.trim()) {
+        lines.push("【整首筆記 (Project)】", memoState.data.project.trim(), "");
+      }
+      memoState.stems.forEach((s) => {
+        const txt = (memoState.data.tracks[s.name] || "").trim();
+        if (txt) {
+          lines.push(`【${s.label} (${s.en})】`, txt, "");
+        }
+      });
+      if (lines.length <= 2) {
+        lines.push("（尚無筆記內容）");
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${memoState.songKey || "stem-studio"} - 練習筆記.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+
   clearLoopBadgeBtn.addEventListener("click", clearABLoop);
 
   newSongBtn.addEventListener("click", () => {
@@ -1547,6 +1777,7 @@
 
     if (studioView.classList.contains("hidden") || !player.ready) return;
     const tag = (e.target && e.target.tagName) || "";
+    if (tag === "TEXTAREA" || tag === "SELECT") return;
     if (tag === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") return;
 
     if (e.code === "Space") {
