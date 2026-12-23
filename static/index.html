@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stem Studio — AI 音樂分軌教學工具</title>
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
@@ -232,7 +232,7 @@
           </div>
         </div>
 
-        <!-- Right: Speed, Master Volume & Logic Memo Toggle -->
+        <!-- Right: Speed & Logic Memo Toggle -->
         <div class="daw-bar-right">
           <div class="daw-speed-strip">
             <button type="button" class="daw-seg-btn" data-speed="0.5">0.5x</button>
@@ -242,23 +242,6 @@
             <button type="button" class="daw-seg-btn" data-speed="1.25">1.25x</button>
           </div>
           <input id="speedSlider" class="daw-speed-slider" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="播放速度滑桿" />
-
-          <div class="daw-master-vol" title="總音量控制 (Master Volume)">
-            <button id="masterMuteBtn" type="button" class="daw-icon-btn" title="總音量靜音 / 取消靜音" aria-label="總音量靜音">
-              <svg id="iconVolOn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              </svg>
-              <svg id="iconVolOff" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="23" y1="9" x2="17" y2="15" />
-                <line x1="17" y1="9" x2="23" y2="15" />
-              </svg>
-            </button>
-            <input id="masterVolumeSlider" class="volume-slider master-vol-slider" type="range" min="0" max="1" step="0.01" value="1" aria-label="總音量" />
-            <span id="masterVolumePct" class="master-vol-pct">100%</span>
-          </div>
 
           <button id="memoToggleBtn" type="button" class="daw-icon-btn daw-memo-btn" title="開啟 / 收合 Memo 筆記欄" aria-label="Memo 筆記欄">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -335,15 +318,34 @@
         <!-- Row 4: Continuous Stacked Logic Pro Tracks -->
         <div id="stemLanes" class="stem-lanes"></div>
 
-          <!-- Row 5: Slim Logic Status / Shortcuts Footer -->
+          <!-- Row 5: Slim Logic Status Bar + Bottom-Right Master Volume -->
           <div class="shortcuts-bar">
-            <span><kbd>⌘ / Ctrl</kbd>+<kbd>滾輪</kbd> 縮放波形</span>
-            <span><kbd>⌘ / Ctrl</kbd>+<kbd>點擊</kbd> 定點重複播放</span>
-            <span><kbd>⌘ / Ctrl</kbd>+<kbd>拖曳</kbd> 區間循環（點黃條取消）</span>
-            <span><kbd>Shift</kbd>+<kbd>滾輪</kbd> 左右平移</span>
-            <span><kbd>Space</kbd> 播放/暫停</span>
-            <span><kbd>Esc</kbd> 清除定點/循環</span>
-            <span><kbd>1</kbd>–<kbd>6</kbd> 各軌靜音</span>
+            <div class="shortcuts-hints">
+              <span><kbd>⌘ / Ctrl</kbd>+<kbd>滾輪</kbd> 縮放</span>
+              <span><kbd>⌘ / Ctrl</kbd>+<kbd>點擊</kbd> 定點</span>
+              <span><kbd>⌘ / Ctrl</kbd>+<kbd>拖曳</kbd> 循環（點黃/灰條開關）</span>
+              <span><kbd>Shift</kbd>+<kbd>滾輪</kbd> 平移</span>
+              <span><kbd>Space</kbd> 播放/暫停</span>
+              <span><kbd>Esc</kbd> 清除</span>
+              <span><kbd>1</kbd>–<kbd>6</kbd> 靜音</span>
+            </div>
+            <div class="daw-master-vol" title="總音量控制 (Master Volume)">
+              <span class="master-vol-label">總音量</span>
+              <button id="masterMuteBtn" type="button" class="daw-icon-btn" title="總音量靜音 / 取消靜音" aria-label="總音量靜音">
+                <svg id="iconVolOn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+                <svg id="iconVolOff" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              </button>
+              <input id="masterVolumeSlider" class="volume-slider master-vol-slider" type="range" min="0" max="1" step="0.01" value="1" aria-label="總音量" />
+              <span id="masterVolumePct" class="master-vol-pct">100%</span>
+            </div>
           </div>
         </div>
 
@@ -382,6 +384,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

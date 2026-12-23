@@ -592,19 +592,19 @@
 
       const { time } = getTimeFromClientX(el, e.clientX, isOverview);
 
-      // Logic Pro: clicking directly on the yellow Cycle bar in the top lane of the Time Ruler cancels the loop!
+      // Logic Pro: clicking the Cycle bar in the top lane of the Time Ruler toggles between Yellow (ON) & Grey (OFF)
       if (
         !isMarquee &&
         el === zoomRulerBox &&
-        player.loopEnabled &&
         player.loopA !== null &&
-        player.loopB !== null
+        player.loopB !== null &&
+        player.loopB > player.loopA + 0.08
       ) {
         const rect = el.getBoundingClientRect();
         const localY = e.clientY - rect.top;
         if (localY <= rect.height * 0.48 && time >= player.loopA && time <= player.loopB) {
           e.preventDefault();
-          clearABLoop();
+          toggleABLoop();
           return;
         }
       }
@@ -686,15 +686,15 @@
           seekAll(tA);
           playAll();
         } else {
-          // Logic Pro Cmd/Ctrl + Click -> Set Marquee Repeat Point & clear any prior cycle loop completely
+          // Logic Pro Cmd/Ctrl + Click -> Place Marquee Repeat Point WITHOUT auto-playing (press Space to play)
+          if (player.isPlaying) {
+            pauseAll();
+          }
           player.marqueeAnchor = drag.startTime;
-          player.loopA = null;
-          player.loopB = null;
           player.loopEnabled = false;
           updateAnchorDisplay();
           updateABDisplay();
           seekAll(player.marqueeAnchor);
-          playAll();
         }
         return;
       }
@@ -1166,16 +1166,16 @@
   }
 
   function toggleABLoop() {
-    if (player.loopEnabled) {
-      clearABLoop();
+    if (player.loopA === null || player.loopB === null || player.loopB <= player.loopA + 0.08) {
       return;
     }
-    if (player.loopA === null || player.loopB === null) return;
-    player.loopEnabled = true;
-    player.marqueeAnchor = null;
-    updateAnchorDisplay();
-    if (player.currentTime < player.loopA || player.currentTime >= player.loopB) {
-      seekAll(player.loopA);
+    player.loopEnabled = !player.loopEnabled;
+    if (player.loopEnabled) {
+      player.marqueeAnchor = null;
+      updateAnchorDisplay();
+      if (player.currentTime < player.loopA || player.currentTime >= player.loopB) {
+        seekAll(player.loopA);
+      }
     }
     updateABDisplay();
   }
@@ -1220,17 +1220,26 @@
     ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
     ctx.fillRect(0, cycleLaneH, w, 1 * dpr);
 
-    // 2. Logic Pro Yellow Cycle Strip in top half of ruler (only when active)
-    if (player.loopEnabled && player.loopA !== null && player.loopB !== null && player.loopB > player.loopA) {
+    // 2. Logic Pro Cycle Strip in top half of ruler (Yellow when ON, Grey when paused/bypassed)
+    if (player.loopA !== null && player.loopB !== null && player.loopB > player.loopA + 0.08) {
       const xA = timeToX(player.loopA);
       const xB = timeToX(player.loopB);
       if (xB >= 0 && xA <= w) {
         const rx = Math.max(0, xA);
         const rw = Math.min(w, xB) - rx;
-        ctx.fillStyle = "#eab308";
-        ctx.fillRect(rx, 1 * dpr, rw, cycleLaneH - 2 * dpr);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-        ctx.fillRect(rx, 1 * dpr, rw, 1.5 * dpr);
+        if (player.loopEnabled) {
+          ctx.fillStyle = "#eab308";
+          ctx.fillRect(rx, 1 * dpr, rw, cycleLaneH - 2 * dpr);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+          ctx.fillRect(rx, 1 * dpr, rw, 1.5 * dpr);
+        } else {
+          // Authentic Logic Pro bypassed/inactive grey Cycle bar (click again to re-enable!)
+          ctx.fillStyle = "#5a5a61";
+          ctx.fillRect(rx, 1 * dpr, rw, cycleLaneH - 2 * dpr);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+          ctx.lineWidth = 1 * dpr;
+          ctx.strokeRect(rx + 0.5 * dpr, 1.5 * dpr, Math.max(1, rw - 1 * dpr), cycleLaneH - 3 * dpr);
+        }
       }
     }
 

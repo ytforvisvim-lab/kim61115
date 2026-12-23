@@ -752,19 +752,27 @@ body {
   cursor: pointer;
 }
 
-/* Master Volume in Top Control Bar */
+/* Master Volume in Bottom-Right Status Bar */
 .daw-master-vol {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(0, 0, 0, 0.48);
   border-radius: 6px;
-  padding: 2px 7px 2px 3px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.master-vol-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--lp-text-muted);
+  white-space: nowrap;
 }
 
 .master-vol-slider {
-  width: 76px;
+  width: 96px;
   flex: none !important;
 }
 
@@ -1504,18 +1512,25 @@ body.marquee-mod-active .overview-viewport-box {
   cursor: crosshair !important;
 }
 
-/* Row 5: Slim Bottom Shortcuts Status Bar */
+/* Row 5: Slim Bottom Shortcuts Status Bar + Right Master Volume */
 .shortcuts-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 14px;
   flex-wrap: wrap;
   font-size: 0.72rem;
   color: var(--lp-text-muted);
   padding: 6px 14px;
   background: #2b2b2e;
   border-top: 1px solid var(--lp-border-dark);
+}
+
+.shortcuts-hints {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
 kbd {
