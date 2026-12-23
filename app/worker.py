@@ -35,7 +35,8 @@ os.environ.setdefault("TORCH_HOME", str(_models_dir))
 
 def emit(event_type: str, **payload) -> None:
     msg = {"type": event_type, **payload}
-    print(f"@@EVENT@@{json.dumps(msg, ensure_ascii=False)}", flush=True)
+    # Use ensure_ascii=True so Windows non-UTF8 stdout codepages (cp1252/cp950) never crash
+    print(f"@@EVENT@@{json.dumps(msg, ensure_ascii=True)}", flush=True)
 
 
 def get_ffmpeg_bin() -> str:
@@ -360,6 +361,17 @@ def separate_job(
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if hasattr(sys.stderr, "reconfigure"):
+        try:
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     parser = argparse.ArgumentParser(description="Stem Studio separation worker")
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)

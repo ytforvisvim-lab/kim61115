@@ -37,8 +37,9 @@ jobs:
       - name: Verify frozen Windows worker offline
         run: |
           python -c "import numpy as np, soundfile as sf; from pathlib import Path; p = Path('win_test'); p.mkdir(exist_ok=True); t = np.linspace(0, 2.0, 44100*2, dtype=np.float32); s = np.stack([0.2*np.sin(2*np.pi*220*t), 0.2*np.sin(2*np.pi*330*t)], axis=1); sf.write(str(p/'in.wav'), s, 44100)"
-          & ".\dist\Stem Studio\Stem Studio.exe" --run-worker --input win_test\in.wav --output-dir win_test\out --mode 6s --format mp3 --title "WinTest" --max-duration 600
-          if (!(Test-Path "win_test\out\all_stems.zip")) { exit 1 }
+          $proc = Start-Process -FilePath ".\dist\Stem Studio\Stem Studio.exe" -ArgumentList '--run-worker','--input','win_test\in.wav','--output-dir','win_test\out','--mode','6s','--format','mp3','--title','WinTest','--max-duration','600' -Wait -PassThru -NoNewWindow
+          Write-Host "Worker exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0 -or !(Test-Path "win_test\out\all_stems.zip")) { exit 1 }
           Remove-Item -Recurse -Force win_test
 
       - name: Build Windows Setup.exe with Inno Setup
