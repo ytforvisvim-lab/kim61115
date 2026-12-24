@@ -1,3 +1,4 @@
+import asyncio
 import os
 import threading
 import time
@@ -22,6 +23,7 @@ from app.config import (
     STATIC_DIR,
     ensure_bundled_models,
 )
+from app.pitch import ensure_transposed_stems, format_key_tag
 from app.separator import JobManager
 
 job_manager = JobManager()
@@ -163,11 +165,30 @@ async def get_job_status(job_id: str):
     return data
 
 
+@app.post("/api/jobs/{job_id}/transpose")
+async def transpose_job(
+    job_id: str,
+    semitones: int = Query(..., ge=-12, le=12),
+):
+    job = job_manager.jobs.get(job_id)
+    if not job or job.status != "done" or not job.result:
+        raise HTTPException(status_code=404, detail="分軌結果不存在或尚未完成。")
+
+    try:
+        info = await asyncio.to_thread(
+            ensure_transposed_stems, job.output_dir, job.result, semitones
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"升降 Key 失敗：{exc}")
+    return info
+
+
 @app.get("/api/jobs/{job_id}/stems/{stem_name}")
 async def get_stem_audio(
     job_id: str,
     stem_name: str,
     download: Optional[int] = Query(default=0),
+    semitones: int = Query(default=0, ge=-12, le=12),
 ):
     job = job_manager.jobs.get(job_id)
     if not job or job.status != "done" or not job.result:
@@ -180,12 +201,24 @@ async def get_stem_audio(
     if not stem_info:
         raise HTTPException(status_code=404, detail="找不到指定的音軌。")
 
+    if semitones != 0:
+        await asyncio.to_thread(
+            ensure_transposed_stems, job.output_dir, job.result, semitones
+        )
+        base_dir = job.output_dir / f"pitch_{semitones:+d}"
+    else:
+        base_dir = job.output_dir / "stems"
+
     if download:
-        file_path = job.output_dir / "stems" / stem_info["download_file"]
+        file_path = base_dir / stem_info["download_file"]
         filename = stem_info["download_filename"]
+        if semitones != 0:
+            key_tag = format_key_tag(semitones)
+            stem_p = Path(filename)
+            filename = f"{stem_p.stem} ({key_tag}){stem_p.suffix}"
         media_type = "audio/wav" if stem_info["download_format"] == "wav" else "audio/mpeg"
     else:
-        file_path = job.output_dir / "stems" / stem_info["play_file"]
+        file_path = base_dir / stem_info["play_file"]
         filename = f"{stem_name}.mp3"
         media_type = "audio/mpeg"
 
@@ -205,16 +238,28 @@ async def get_stem_audio(
 
 
 @app.get("/api/jobs/{job_id}/download-all")
-async def download_all_stems(job_id: str):
+async def download_all_stems(
+    job_id: str,
+    semitones: int = Query(default=0, ge=-12, le=12),
+):
     job = job_manager.jobs.get(job_id)
     if not job or job.status != "done" or not job.result:
         raise HTTPException(status_code=404, detail="分軌結果不存在或尚未完成。")
 
-    zip_path = job.output_dir / "all_stems.zip"
+    if semitones != 0:
+        info = await asyncio.to_thread(
+            ensure_transposed_stems, job.output_dir, job.result, semitones
+        )
+        zip_path = job.output_dir / f"pitch_{semitones:+d}" / "all_stems.zip"
+        zip_filename = info["zip_filename"]
+    else:
+        zip_path = job.output_dir / "all_stems.zip"
+        zip_filename = job.result["zip_filename"]
+
     if not zip_path.exists():
         raise HTTPException(status_code=404, detail="ZIP 壓縮檔不存在。")
 
-    encoded = quote(job.result["zip_filename"])
+    encoded = quote(zip_filename)
     return FileResponse(
         path=str(zip_path),
         media_type="application/zip",

@@ -44,6 +44,7 @@ hiddenimports = (
         "app",
         "app.config",
         "app.main",
+        "app.pitch",
         "app.separator",
         "app.worker",
         "multipart",

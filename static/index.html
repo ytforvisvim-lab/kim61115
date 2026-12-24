@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stem Studio — AI 音樂分軌教學工具</title>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
@@ -219,6 +219,15 @@
               </div>
             </div>
             <div class="lcd-divider"></div>
+            <div class="lcd-section lcd-key" title="升降 Key（±12 半音，鼓組自動維持原音色；點中間數字可回原調）">
+              <span class="lcd-caption">KEY</span>
+              <div class="lcd-key-controls">
+                <button id="keyDownBtn" type="button" class="lcd-key-btn" title="降半音 (-1)">−</button>
+                <button id="keyResetBtn" type="button" class="lcd-key-val" title="點擊重設回原調 (0)">0</button>
+                <button id="keyUpBtn" type="button" class="lcd-key-btn" title="升半音 (+1)">＋</button>
+              </div>
+            </div>
+            <div class="lcd-divider"></div>
             <div class="lcd-section lcd-speed">
               <span class="lcd-caption">SPEED</span>
               <div class="lcd-speed-val">
@@ -384,6 +393,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

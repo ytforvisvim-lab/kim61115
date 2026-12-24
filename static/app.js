@@ -84,6 +84,11 @@
   const preservePitchCheck = document.getElementById("preservePitchCheck");
   const speedPresetButtons = Array.from(document.querySelectorAll("[data-speed]"));
 
+  // Key Transpose (Semitone) Elements
+  const keyDownBtn = document.getElementById("keyDownBtn");
+  const keyResetBtn = document.getElementById("keyResetBtn");
+  const keyUpBtn = document.getElementById("keyUpBtn");
+
   // Master Volume & Logic Memo Elements
   const masterMuteBtn = document.getElementById("masterMuteBtn");
   const iconVolOn = document.getElementById("iconVolOn");
@@ -118,6 +123,12 @@
     currentTime: 0,
     playbackRate: 1.0,
     preservesPitch: true,
+    semitones: 0,
+    pendingSemitones: 0,
+    pitchCache: {},      // { [semitone]: { [stemName]: blobUrl } }
+    zipMetaCache: {},    // { [semitone]: { zip_size_bytes } }
+    transposeTimer: null,
+    transposeSeq: 0,
     masterVolume: 1.0,
     masterMuted: false,
     songTitle: "",
@@ -465,16 +476,36 @@
       cancelAnimationFrame(player.rafId);
       player.rafId = null;
     }
+    if (player.transposeTimer) {
+      clearTimeout(player.transposeTimer);
+      player.transposeTimer = null;
+    }
+    player.transposeSeq += 1;
+
+    const revoked = new Set();
+    Object.values(player.pitchCache || {}).forEach((stemMap) => {
+      Object.values(stemMap || {}).forEach((url) => {
+        if (url && !revoked.has(url)) {
+          revoked.add(url);
+          URL.revokeObjectURL(url);
+        }
+      });
+    });
     player.stems.forEach((s) => {
       try {
         s.audio.pause();
         s.audio.src = "";
       } catch {}
-      if (s.blobUrl) {
+      if (s.blobUrl && !revoked.has(s.blobUrl)) {
+        revoked.add(s.blobUrl);
         URL.revokeObjectURL(s.blobUrl);
       }
     });
     player.stems = [];
+    player.pitchCache = {};
+    player.zipMetaCache = {};
+    player.semitones = 0;
+    player.pendingSemitones = 0;
     player.ready = false;
     player.isPlaying = false;
     player.duration = 0;
@@ -495,6 +526,7 @@
     playPauseBtn.disabled = true;
     updatePlayIcon();
     setSpeed(1.0);
+    updateKeyUI(0);
     preservePitchCheck.checked = true;
     updateZoomUI();
     updateAnchorDisplay();
@@ -759,8 +791,8 @@
 
     initMemoForSong(player.songTitle, result.stems || []);
 
-    downloadZipBtn.href = `/api/jobs/${jobId}/download-all`;
-    downloadZipLabel.textContent = `打包下載全部 (.ZIP・${formatBytes(result.zip_size_bytes)})`;
+    player.zipMetaCache[0] = { zip_size_bytes: result.zip_size_bytes };
+    updateDownloadLinksForKey(jobId, 0);
 
     currentTimeLabel.textContent = formatTime(0);
     totalTimeLabel.textContent = formatTime(player.duration);
@@ -823,6 +855,7 @@
       const volPct = lane.querySelector(".volume-pct");
       const waveWrap = lane.querySelector(".stem-wave-wrap");
       const canvas = waveWrap.querySelector("canvas");
+      const dlBtn = lane.querySelector(".stem-dl-btn");
 
       const stemObj = {
         meta: stem,
@@ -838,6 +871,7 @@
         volPct,
         waveWrap,
         canvas,
+        dlBtn,
       };
 
       muteBtn.addEventListener("click", () => {
@@ -874,6 +908,7 @@
     audioLoadText.textContent = `正在載入多軌音訊至播放器（0 / ${totalCount}）...`;
 
     try {
+      player.pitchCache[0] = {};
       await Promise.all(
         player.stems.map(async (s) => {
           const playUrl = `/api/jobs/${jobId}/stems/${s.meta.name}`;
@@ -881,26 +916,9 @@
           if (!resp.ok) throw new Error(`無法載入音軌：${s.meta.label}`);
           const blob = await resp.blob();
           s.blobUrl = URL.createObjectURL(blob);
+          player.pitchCache[0][s.meta.name] = s.blobUrl;
 
-          await new Promise((resolve, reject) => {
-            const onReady = () => {
-              s.audio.removeEventListener("canplaythrough", onReady);
-              s.audio.removeEventListener("loadeddata", onReady);
-              s.audio.removeEventListener("error", onErr);
-              resolve();
-            };
-            const onErr = () => {
-              s.audio.removeEventListener("canplaythrough", onReady);
-              s.audio.removeEventListener("loadeddata", onReady);
-              s.audio.removeEventListener("error", onErr);
-              reject(new Error(`瀏覽器無法解碼音軌：${s.meta.label}`));
-            };
-            s.audio.addEventListener("canplaythrough", onReady);
-            s.audio.addEventListener("loadeddata", onReady);
-            s.audio.addEventListener("error", onErr);
-            s.audio.src = s.blobUrl;
-            s.audio.load();
-          });
+          await loadAudioBlobIntoElement(s.audio, s.blobUrl, s.meta.label);
 
           loadedCount += 1;
           audioLoadText.textContent = `正在載入多軌音訊至播放器（${loadedCount} / ${totalCount}）...`;
@@ -936,6 +954,164 @@
     } catch (err) {
       audioLoadBanner.classList.add("hidden");
       showError(`${err.message}（你仍可直接使用上方按鈕下載分軌檔案。）`);
+    }
+  }
+
+  function loadAudioBlobIntoElement(audio, blobUrl, label) {
+    return new Promise((resolve, reject) => {
+      const onReady = () => {
+        audio.removeEventListener("canplaythrough", onReady);
+        audio.removeEventListener("loadeddata", onReady);
+        audio.removeEventListener("error", onErr);
+        resolve();
+      };
+      const onErr = () => {
+        audio.removeEventListener("canplaythrough", onReady);
+        audio.removeEventListener("loadeddata", onReady);
+        audio.removeEventListener("error", onErr);
+        reject(new Error(`瀏覽器無法解碼音軌：${label}`));
+      };
+      audio.addEventListener("canplaythrough", onReady);
+      audio.addEventListener("loadeddata", onReady);
+      audio.addEventListener("error", onErr);
+      audio.src = blobUrl;
+      audio.load();
+    });
+  }
+
+  function formatSemitoneLabel(n) {
+    if (n === 0) return "0";
+    return n > 0 ? `+${n}` : `${n}`;
+  }
+
+  function updateKeyUI(semitones) {
+    if (keyResetBtn) {
+      keyResetBtn.textContent = formatSemitoneLabel(semitones);
+      keyResetBtn.classList.toggle("shifted", semitones !== 0);
+    }
+    if (keyDownBtn) keyDownBtn.disabled = semitones <= -12;
+    if (keyUpBtn) keyUpBtn.disabled = semitones >= 12;
+  }
+
+  function updateDownloadLinksForKey(jobId, semitones) {
+    if (!jobId) return;
+    const keySuffix = semitones === 0 ? "" : `${formatSemitoneLabel(semitones)} Key・`;
+    const zipMeta = player.zipMetaCache[semitones] || player.zipMetaCache[0];
+    const sizeText = zipMeta ? formatBytes(zipMeta.zip_size_bytes) : "";
+    downloadZipBtn.href = `/api/jobs/${jobId}/download-all?semitones=${semitones}`;
+    downloadZipLabel.textContent = `打包下載全部 (${keySuffix}ZIP${sizeText ? "・" + sizeText : ""})`;
+
+    player.stems.forEach((s) => {
+      if (s.dlBtn) {
+        s.dlBtn.href = `/api/jobs/${jobId}/stems/${s.meta.name}?download=1&semitones=${semitones}`;
+      }
+    });
+  }
+
+  async function applyTranspose(targetSemitones) {
+    if (!player.ready || !currentJobId || targetSemitones === player.semitones) return;
+
+    const seq = ++player.transposeSeq;
+    const wasPlaying = player.isPlaying;
+    const savedTime = player.currentTime;
+    const labelStr = targetSemitones === 0 ? "原調 (0)" : `${formatSemitoneLabel(targetSemitones)} 半音`;
+
+    try {
+      if (!player.pitchCache[targetSemitones]) {
+        audioLoadBanner.classList.remove("hidden");
+        audioLoadText.textContent = `正在移調至 ${labelStr}（鼓組保持原音色）...`;
+
+        const resp = await fetch(`/api/jobs/${currentJobId}/transpose?semitones=${targetSemitones}`, {
+          method: "POST",
+        });
+        const info = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(info.detail || "升降 Key 處理失敗。");
+        }
+        if (seq !== player.transposeSeq) return;
+
+        player.zipMetaCache[targetSemitones] = info;
+        const cacheMap = {};
+        await Promise.all(
+          player.stems.map(async (s) => {
+            // Reuse original drums blob directly (unpitched drums!)
+            if (s.meta.name === "drums" && player.pitchCache[0]?.drums) {
+              cacheMap.drums = player.pitchCache[0].drums;
+              return;
+            }
+            const stemResp = await fetch(
+              `/api/jobs/${currentJobId}/stems/${s.meta.name}?semitones=${targetSemitones}`
+            );
+            if (!stemResp.ok) throw new Error(`無法載入移調音軌：${s.meta.label}`);
+            const blob = await stemResp.blob();
+            cacheMap[s.meta.name] = URL.createObjectURL(blob);
+          })
+        );
+        if (seq !== player.transposeSeq) {
+          Object.entries(cacheMap).forEach(([k, url]) => {
+            if (!(k === "drums" && url === player.pitchCache[0]?.drums)) {
+              URL.revokeObjectURL(url);
+            }
+          });
+          return;
+        }
+        player.pitchCache[targetSemitones] = cacheMap;
+      }
+
+      if (seq !== player.transposeSeq) return;
+      const targetMap = player.pitchCache[targetSemitones];
+
+      if (wasPlaying) {
+        pauseAll();
+      }
+
+      await Promise.all(
+        player.stems.map(async (s) => {
+          const blobUrl = targetMap[s.meta.name];
+          s.blobUrl = blobUrl;
+          await loadAudioBlobIntoElement(s.audio, blobUrl, s.meta.label);
+          applyPitchSettings(s.audio);
+        })
+      );
+
+      if (seq !== player.transposeSeq) return;
+      player.semitones = targetSemitones;
+      audioLoadBanner.classList.add("hidden");
+      updateKeyUI(targetSemitones);
+      updateDownloadLinksForKey(currentJobId, targetSemitones);
+      applyMixState();
+      seekAll(savedTime);
+      if (wasPlaying) {
+        await playAll();
+      }
+    } catch (err) {
+      if (seq !== player.transposeSeq) return;
+      audioLoadBanner.classList.add("hidden");
+      player.pendingSemitones = player.semitones;
+      updateKeyUI(player.semitones);
+      showError(err.message || "升降 Key 時發生錯誤。");
+    }
+  }
+
+  function requestSemitoneChange(nextSemitone) {
+    if (!player.ready) return;
+    const clamped = clamp(Math.round(nextSemitone), -12, 12);
+    player.pendingSemitones = clamped;
+    updateKeyUI(clamped);
+
+    if (player.transposeTimer) {
+      clearTimeout(player.transposeTimer);
+      player.transposeTimer = null;
+    }
+
+    // Instant switch if already cached in browser memory; short debounce for rapid +/- clicks
+    if (player.pitchCache[clamped]) {
+      applyTranspose(clamped);
+    } else {
+      player.transposeTimer = setTimeout(() => {
+        player.transposeTimer = null;
+        applyTranspose(player.pendingSemitones);
+      }, 260);
     }
   }
 
@@ -1573,6 +1749,17 @@
     player.preservesPitch = preservePitchCheck.checked;
     player.stems.forEach((s) => applyPitchSettings(s.audio));
   });
+
+  // Key Transpose (+/- Semitone) Buttons inside Logic Pro LCD
+  if (keyDownBtn) {
+    keyDownBtn.addEventListener("click", () => requestSemitoneChange(player.pendingSemitones - 1));
+  }
+  if (keyUpBtn) {
+    keyUpBtn.addEventListener("click", () => requestSemitoneChange(player.pendingSemitones + 1));
+  }
+  if (keyResetBtn) {
+    keyResetBtn.addEventListener("click", () => requestSemitoneChange(0));
+  }
 
   // Master Volume Controls (Top Bar)
   if (masterVolumeSlider) {
