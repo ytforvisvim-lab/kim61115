@@ -353,7 +353,43 @@ body {
 
 .submit-row {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.quality-toggle {
+  display: inline-flex;
+  background: var(--lp-tracks-bg);
+  border: 1px solid var(--lp-border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.quality-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--lp-text-muted);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.quality-pill input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quality-pill.active {
+  background: var(--lp-blue);
+  color: #fff;
 }
 
 .btn {

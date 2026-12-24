@@ -1,5 +1,7 @@
 import asyncio
+import hashlib
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -23,7 +25,12 @@ from app.config import (
     STATIC_DIR,
     ensure_bundled_models,
 )
-from app.pitch import ensure_transposed_stems, format_key_tag
+from app.pitch import (
+    ensure_transposed_playback,
+    ensure_transposed_stems,
+    format_key_tag,
+    prewarm_neighbor_keys,
+)
 from app.separator import JobManager
 
 job_manager = JobManager()
@@ -102,11 +109,14 @@ async def create_separation_job(
     file: UploadFile = File(...),
     mode: str = Form("6s"),
     download_format: str = Form("mp3"),
+    quality: str = Form("fast"),
 ):
     if mode not in MODES:
         raise HTTPException(status_code=400, detail="不支援的分軌模式。")
     if download_format not in {"mp3", "wav"}:
         raise HTTPException(status_code=400, detail="不支援的輸出格式。")
+    if quality not in {"fast", "high"}:
+        quality = "fast"
 
     orig_name = file.filename or "audio.mp3"
     ext = Path(orig_name).suffix.lower()
@@ -124,6 +134,7 @@ async def create_separation_job(
 
     max_bytes = MAX_FILE_SIZE_MB * 1024 * 1024
     total_written = 0
+    hasher = hashlib.sha256()
     try:
         with input_path.open("wb") as out_f:
             while True:
@@ -136,21 +147,30 @@ async def create_separation_job(
                         status_code=413,
                         detail=f"檔案大小超過上限 {MAX_FILE_SIZE_MB} MB。",
                     )
+                hasher.update(chunk)
                 out_f.write(chunk)
     except HTTPException:
-        input_path.unlink(missing_ok=True)
+        shutil.rmtree(job_dir, ignore_errors=True)
         raise
     finally:
         await file.close()
 
     if total_written == 0:
-        input_path.unlink(missing_ok=True)
+        shutil.rmtree(job_dir, ignore_errors=True)
         raise HTTPException(status_code=400, detail="上傳的檔案是空的。")
+
+    cache_key = f"{hasher.hexdigest()}:{mode}:{download_format}:{quality}"
+    cached_job = job_manager.find_cached_job(cache_key)
+    if cached_job:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return job_manager.get_job_dict(cached_job.job_id)
 
     job = job_manager.create_job(
         title=title,
         mode=mode,
         download_format=download_format,
+        quality=quality,
+        cache_key=cache_key,
         input_path=input_path,
         output_dir=job_dir,
     )
@@ -175,9 +195,12 @@ async def transpose_job(
         raise HTTPException(status_code=404, detail="分軌結果不存在或尚未完成。")
 
     try:
+        # Fast-path playback only (no slow WAV/ZIP blocking!)
         info = await asyncio.to_thread(
-            ensure_transposed_stems, job.output_dir, job.result, semitones
+            ensure_transposed_playback, job.output_dir, job.result, semitones
         )
+        # Pre-warm adjacent +1 / -1 keys silently in background for instant next click
+        prewarm_neighbor_keys(job.output_dir, job.result, semitones)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"升降 Key 失敗：{exc}")
     return info
@@ -202,9 +225,14 @@ async def get_stem_audio(
         raise HTTPException(status_code=404, detail="找不到指定的音軌。")
 
     if semitones != 0:
-        await asyncio.to_thread(
-            ensure_transposed_stems, job.output_dir, job.result, semitones
-        )
+        if download and stem_info["download_format"] == "wav":
+            await asyncio.to_thread(
+                ensure_transposed_stems, job.output_dir, job.result, semitones
+            )
+        else:
+            await asyncio.to_thread(
+                ensure_transposed_playback, job.output_dir, job.result, semitones
+            )
         base_dir = job.output_dir / f"pitch_{semitones:+d}"
     else:
         base_dir = job.output_dir / "stems"

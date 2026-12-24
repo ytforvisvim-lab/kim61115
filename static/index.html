@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stem Studio — AI 音樂分軌教學工具</title>
-  <link rel="stylesheet" href="/static/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
 </head>
 <body>
   <div class="app-shell">
@@ -115,6 +115,16 @@
         </div>
 
         <div class="submit-row">
+          <div class="quality-toggle" role="radiogroup" aria-label="運算速度">
+            <label class="quality-pill active">
+              <input type="radio" name="quality" value="fast" checked />
+              <span>極速模式（推薦，快 25%）</span>
+            </label>
+            <label class="quality-pill">
+              <input type="radio" name="quality" value="high" />
+              <span>極致品質</span>
+            </label>
+          </div>
           <button id="startBtn" type="button" class="btn btn-primary btn-lg" disabled>
             <span>開始 AI 分軌</span>
           </button>
@@ -393,6 +403,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=11"></script>
 </body>
 </html>

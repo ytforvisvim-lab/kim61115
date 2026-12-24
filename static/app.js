@@ -387,11 +387,13 @@
     const mode = document.querySelector("input[name='mode']:checked")?.value || "6s";
     const downloadFormat =
       document.querySelector("input[name='downloadFormat']:checked")?.value || "mp3";
+    const quality = document.querySelector("input[name='quality']:checked")?.value || "fast";
 
     const formData = new FormData();
     formData.append("file", selectedFile);
     formData.append("mode", mode);
     formData.append("download_format", downloadFormat);
+    formData.append("quality", quality);
 
     switchView("processing");
     procTitle.textContent = selectedFile.name;
@@ -418,6 +420,12 @@
         throw new Error(payload.detail || "上傳失敗，請確認檔案格式與大小。");
       }
       currentJobId = payload.job_id;
+      // Instant cache hit -> jump straight to Studio!
+      if (payload.status === "done" && payload.result) {
+        clearInterval(elapsedTimer);
+        await openStudio(currentJobId, payload.result);
+        return;
+      }
       startPolling(currentJobId);
     } catch (err) {
       clearInterval(elapsedTimer);
@@ -467,7 +475,7 @@
     };
 
     pollOnce();
-    pollTimer = setInterval(pollOnce, 900);
+    pollTimer = setInterval(pollOnce, 450);
   }
 
   // Cleanup Audio Player Resources
@@ -960,20 +968,17 @@
   function loadAudioBlobIntoElement(audio, blobUrl, label) {
     return new Promise((resolve, reject) => {
       const onReady = () => {
-        audio.removeEventListener("canplaythrough", onReady);
         audio.removeEventListener("loadeddata", onReady);
         audio.removeEventListener("error", onErr);
         resolve();
       };
       const onErr = () => {
-        audio.removeEventListener("canplaythrough", onReady);
         audio.removeEventListener("loadeddata", onReady);
         audio.removeEventListener("error", onErr);
         reject(new Error(`瀏覽器無法解碼音軌：${label}`));
       };
-      audio.addEventListener("canplaythrough", onReady);
-      audio.addEventListener("loadeddata", onReady);
-      audio.addEventListener("error", onErr);
+      audio.addEventListener("loadeddata", onReady, { once: true });
+      audio.addEventListener("error", onErr, { once: true });
       audio.src = blobUrl;
       audio.load();
     });
@@ -1068,6 +1073,11 @@
       await Promise.all(
         player.stems.map(async (s) => {
           const blobUrl = targetMap[s.meta.name];
+          // Skip reloading untouched stems (e.g. drums) for instant hot-swap!
+          if (s.blobUrl === blobUrl && s.audio.readyState >= 2) {
+            applyPitchSettings(s.audio);
+            return;
+          }
           s.blobUrl = blobUrl;
           await loadAudioBlobIntoElement(s.audio, blobUrl, s.meta.label);
           applyPitchSettings(s.audio);
@@ -1104,14 +1114,14 @@
       player.transposeTimer = null;
     }
 
-    // Instant switch if already cached in browser memory; short debounce for rapid +/- clicks
+    // Instant switch if already cached in browser memory; snappy 120ms debounce for rapid +/- clicks
     if (player.pitchCache[clamped]) {
       applyTranspose(clamped);
     } else {
       player.transposeTimer = setTimeout(() => {
         player.transposeTimer = null;
         applyTranspose(player.pendingSemitones);
-      }, 260);
+      }, 120);
     }
   }
 
@@ -2039,5 +2049,6 @@
   // Init
   bindRadioCards(".mode-card");
   bindRadioCards(".format-card");
+  bindRadioCards(".quality-pill");
   loadServerInfo();
 })();

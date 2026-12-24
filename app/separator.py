@@ -25,6 +25,8 @@ class JobRecord:
     title: str
     mode: str
     download_format: str
+    quality: str
+    cache_key: str
     input_path: Path
     output_dir: Path
     status: str = "queued"  # queued | processing | done | error
@@ -40,6 +42,7 @@ class JobRecord:
 class JobManager:
     def __init__(self) -> None:
         self.jobs: Dict[str, JobRecord] = {}
+        self.cache_index: Dict[str, str] = {}  # cache_key -> job_id
         self.queue: Optional[asyncio.Queue] = None
         self.pending_order: List[str] = []
         self._workers: List[asyncio.Task] = []
@@ -60,11 +63,30 @@ class JobManager:
             self._cleanup_task.cancel()
             self._cleanup_task = None
 
+    def find_cached_job(self, cache_key: str) -> Optional[JobRecord]:
+        existing_id = self.cache_index.get(cache_key)
+        if not existing_id:
+            return None
+        job = self.jobs.get(existing_id)
+        if (
+            job
+            and job.status == "done"
+            and job.result
+            and (job.output_dir / "stems").exists()
+        ):
+            # Refresh TTL timestamp on cache hit
+            job.finished_at = time.time()
+            return job
+        self.cache_index.pop(cache_key, None)
+        return None
+
     def create_job(
         self,
         title: str,
         mode: str,
         download_format: str,
+        quality: str,
+        cache_key: str,
         input_path: Path,
         output_dir: Path,
     ) -> JobRecord:
@@ -76,6 +98,8 @@ class JobManager:
             title=title,
             mode=mode,
             download_format=download_format,
+            quality=quality,
+            cache_key=cache_key,
             input_path=input_path,
             output_dir=output_dir,
         )
@@ -117,6 +141,8 @@ class JobManager:
             self.pending_order.remove(job_id)
         if not job:
             return False
+        if job.cache_key and self.cache_index.get(job.cache_key) == job_id:
+            self.cache_index.pop(job.cache_key, None)
         shutil.rmtree(job.output_dir, ignore_errors=True)
         return True
 
@@ -160,6 +186,7 @@ class JobManager:
                 "--output-dir", str(job.output_dir),
                 "--mode", job.mode,
                 "--format", job.download_format,
+                "--quality", job.quality,
                 "--title", job.title,
                 "--max-duration", str(MAX_DURATION_SECONDS),
             ]
@@ -176,6 +203,7 @@ class JobManager:
                 "--output-dir", str(job.output_dir),
                 "--mode", job.mode,
                 "--format", job.download_format,
+                "--quality", job.quality,
                 "--title", job.title,
                 "--max-duration", str(MAX_DURATION_SECONDS),
             ]
@@ -239,6 +267,11 @@ class JobManager:
                 job.stage = "分軌完成！"
                 job.status = "done"
                 job.finished_at = time.time()
+                if job.cache_key:
+                    self.cache_index[job.cache_key] = job.job_id
+                if job.result:
+                    from app.pitch import prewarm_neighbor_keys
+                    prewarm_neighbor_keys(job.output_dir, job.result, 0)
             elif ev_type == "error":
                 job.error = str(event.get("message", "分軌處理失敗"))
                 job.status = "error"
